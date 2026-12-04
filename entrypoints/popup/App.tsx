@@ -114,10 +114,7 @@ export function App() {
   return (
     <main className="panel">
       <header className="panel-header">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <h1>书签标签</h1>
-        </div>
+        <h1>书签标签</h1>
         <button className="button" disabled={!data} onClick={() => openDialog({ type: 'manage' })}>
           管理标签
         </button>
@@ -177,8 +174,9 @@ export function App() {
                 setFilter(tag.id);
                 resetResults();
               }}>
-                <span className="color-dot" data-color={tag.color} aria-hidden="true" />
-                {tag.emoji && <span aria-hidden="true">{tag.emoji}</span>}
+                {tag.emoji ? <span aria-hidden="true">{tag.emoji}</span> : (
+                  <span className="color-dot" data-color={tag.color} aria-hidden="true" />
+                )}
                 {tag.name}
               </button>
             ))}
@@ -192,7 +190,7 @@ export function App() {
         <>
           <div className="results-heading">
             <h2>书签</h2>
-            <span role="status">{visible.length} 条</span>
+            <span className="result-total" role="status"><span>{visible.length}</span> 条</span>
           </div>
           <section className="results" aria-label="书签列表">
             {visible.length ? (
@@ -238,7 +236,8 @@ export function App() {
       </footer>
 
       {data && dialog?.type === 'manage' && (
-        <ManageDialog {...{ tags: data.tags, bookmarks: data.bookmarks, busy, error, run }} onClose={() => openDialog()} />
+        <ManageDialog {...{ tags: data.tags, bookmarks: data.bookmarks, busy, error, run }} onClose={() => openDialog()}
+          onClearError={() => setError('')} />
       )}
       {dialog?.type === 'chooseBookmark' && (
         <ChooseBookmarkDialog matches={currentMatches} onClose={() => openDialog()}

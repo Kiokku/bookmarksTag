@@ -144,11 +144,12 @@ interface DialogProps {
   onClose: () => void;
 }
 
-function Modal({ title, error, onClose, children }: {
+function Modal({ title, error, onClose, children, fullPanel }: {
   title: string;
   error: string;
   onClose: () => void;
   children: (close: () => void) => ReactNode;
+  fullPanel?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -163,7 +164,7 @@ function Modal({ title, error, onClose, children }: {
   }, [title]);
 
   return (
-    <dialog ref={dialog} aria-labelledby={heading} onClose={onClose}>
+    <dialog ref={dialog} className={fullPanel ? 'full-panel' : undefined} aria-labelledby={heading} onClose={onClose}>
       <div className="dialog-header"><h1 id={heading}>{title}</h1></div>
       {children(() => dialog.current?.close())}
       {error ? <p className="feedback dialog-feedback" role="alert">{error}</p> : null}
@@ -178,48 +179,55 @@ export function TagLabel({ tag }: { tag: Tag }) {
   return <span className="tag-label" data-color={tag.color}>{tag.emoji && `${tag.emoji} `}{tag.name}</span>;
 }
 
-export function ManageDialog({ tags, bookmarks, busy, error, run, onClose }: DialogProps & {
+type TagManagerView =
+  | { type: 'list'; returnTo?: string }
+  | { type: 'editor'; tagId?: string }
+  | { type: 'delete'; tag: Tag };
+
+export function ManageDialog({ tags, bookmarks, busy, error, run, onClose, onClearError }: DialogProps & {
   tags: Tag[];
   bookmarks: Bookmark[];
+  onClearError: () => void;
 }) {
-  const [editing, setEditing] = useState<string>();
+  const [view, setView] = useState<TagManagerView>({ type: 'list' });
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState(() => emojiChoice());
   const [suffixEmoji, setSuffixEmoji] = useState(() => emojiChoice());
   const [color, setColor] = useState<TagColor>('olive');
-  const [deleting, setDeleting] = useState<Tag>();
-  const nameInput = useRef<HTMLInputElement>(null);
-  const formHeading = useId();
-  const counts = useMemo(() => {
-    const totals = new Map<string, number>();
+  const { counts, tagged } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let tagged = 0;
     for (const { tagIds } of bookmarks) {
-      for (const id of tagIds) totals.set(id, (totals.get(id) ?? 0) + 1);
+      if (tagIds.length) tagged += 1;
+      for (const id of tagIds) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
-    return totals;
+    return { counts, tagged };
   }, [bookmarks]);
 
-  function fill(tag?: Tag) {
-    setEditing(tag?.id);
+  function editTag(tag?: Tag) {
+    onClearError();
     setName(tag?.name ?? '');
     setEmoji(emojiChoice(tag?.emoji));
     setSuffixEmoji(emojiChoice(tag?.suffixEmoji));
     setColor(tag?.color ?? 'olive');
-    nameInput.current?.focus();
+    setView({ type: 'editor', tagId: tag?.id });
   }
 
-  if (deleting) {
+  function showList(returnTo?: string) {
+    onClearError();
+    setView({ type: 'list', returnTo });
+  }
+
+  if (view.type === 'delete') {
     return (
       <Modal title="删除标签" error={error} onClose={onClose}>
         {() => (
           <div className="dialog-body">
-            <p>删除「{deleting.name}」后，所有书签都会移除这个标签，书签本身会保留。</p>
+            <p>删除「{view.tag.name}」后，所有书签都会移除这个标签，书签本身会保留。</p>
             <div className="form-actions">
-              <button className="button" data-initial-focus disabled={busy} onClick={() => setDeleting(undefined)}>取消</button>
+              <button className="button" data-initial-focus disabled={busy} onClick={() => showList(view.tag.id)}>取消</button>
               <button className="button danger" disabled={busy} onClick={async () => {
-                if (await run({ type: 'deleteTag', id: deleting.id })) {
-                  if (editing === deleting.id) fill();
-                  setDeleting(undefined);
-                }
+                if (await run({ type: 'deleteTag', id: view.tag.id })) showList();
               }}>删除标签</button>
             </div>
           </div>
@@ -228,23 +236,23 @@ export function ManageDialog({ tags, bookmarks, busy, error, run, onClose }: Dia
     );
   }
 
-  return (
-    <Modal title="管理标签" error={error} onClose={onClose}>
-      {() => (
-        <div className="dialog-body">
-          <form className="tag-form" aria-labelledby={formHeading} onSubmit={async (event) => {
+  if (view.type === 'editor') {
+    const title = view.tagId ? '编辑标签' : '新建标签';
+    return (
+      <Modal title={title} error={error} onClose={onClose} fullPanel>
+        {() => (
+          <form className="dialog-body tag-form" aria-label={title} onSubmit={async (event) => {
             event.preventDefault();
-            const tag = { id: editing, name, color, emoji: emoji.value, suffixEmoji: suffixEmoji.value };
-            if (await run({ type: 'saveTag', tag })) fill();
+            const tag = { id: view.tagId, name, color, emoji: emoji.value, suffixEmoji: suffixEmoji.value };
+            if (await run({ type: 'saveTag', tag })) showList(view.tagId);
           }}>
-            <h2 id={formHeading}>{editing ? '编辑标签' : '新建标签'}</h2>
             <div className="tag-fields">
               <label>
                 名称
-                <input ref={nameInput} data-initial-focus value={name} maxLength={24} required
+                <input data-initial-focus value={name} maxLength={24} required
                   onChange={(event) => setName(event.currentTarget.value)} placeholder="如：设计资源" />
               </label>
-              <EmojiFields key={editing ?? 'new'} choices={{ before: emoji, after: suffixEmoji }}
+              <EmojiFields choices={{ before: emoji, after: suffixEmoji }}
                 onChange={(position, choice) => (position === 'before' ? setEmoji : setSuffixEmoji)(choice)} />
             </div>
             <fieldset className="color-picker">
@@ -257,7 +265,7 @@ export function ManageDialog({ tags, bookmarks, busy, error, run, onClose }: Dia
                 </label>
               ))}
             </fieldset>
-            <div className="title-example tag-preview">
+            <div className="tag-preview">
               <div className="preview-label">原生书签标题预览</div>
               <div>
                 <span>{formatNativeTag({ name: name.trim() || '设计资源', emoji: emoji.value.trim(), suffixEmoji: suffixEmoji.value.trim() })}</span>
@@ -265,22 +273,38 @@ export function ManageDialog({ tags, bookmarks, busy, error, run, onClose }: Dia
               </div>
             </div>
             <div className="form-actions">
-              {editing && <button type="button" className="button" onClick={() => fill()}>取消编辑</button>}
-              <button type="submit" className="button primary" disabled={busy || !name.trim()}>{editing ? '保存标签' : '新建标签'}</button>
+              <button type="button" className="button" disabled={busy} onClick={() => showList(view.tagId)}>取消</button>
+              <button type="submit" className="button primary" disabled={busy || !name.trim()}>{view.tagId ? '保存标签' : '创建标签'}</button>
             </div>
           </form>
+        )}
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title="管理标签" error={error} onClose={onClose} fullPanel>
+      {() => (
+        <div className="dialog-body">
+          <div className="manage-overview">
+            <dl className="manage-metric">
+              <dt>已打标书签</dt>
+              <dd>{tagged}</dd>
+            </dl>
+            <button type="button" className="button primary manage-create" data-initial-focus={!view.returnTo || undefined}
+              disabled={busy} onClick={() => editTag()}>新建标签</button>
+          </div>
+          <div className="manage-list-heading"><h2>标签</h2><span>{tags.length} 个</span></div>
           {tags.length ? (
             <ul className="manage-list" aria-label="已有标签">
               {tags.map((tag) => (
                 <li key={tag.id}>
-                  <div className="manage-tag-summary">
-                    <TagLabel tag={tag} />
-                    <span className="manage-tag-count">{counts.get(tag.id) ?? 0} 条</span>
-                  </div>
-                  <button className="button quiet" aria-label={`编辑标签「${tag.name}」`} disabled={busy}
-                    onClick={() => fill(tag)}>编辑</button>
-                  <button className="button quiet" aria-label={`删除标签「${tag.name}」`} disabled={busy}
-                    onClick={() => setDeleting(tag)}>删除</button>
+                  <TagLabel tag={tag} />
+                  <span className="manage-tag-count"><span>{counts.get(tag.id) ?? 0}</span> 条</span>
+                  <button type="button" className="button quiet" aria-label={`编辑标签「${tag.name}」`} disabled={busy}
+                    data-initial-focus={view.returnTo === tag.id || undefined} onClick={() => editTag(tag)}>编辑</button>
+                  <button type="button" className="button quiet manage-delete" aria-label={`删除标签「${tag.name}」`} disabled={busy}
+                    onClick={() => setView({ type: 'delete', tag })}>删除</button>
                 </li>
               ))}
             </ul>
@@ -302,7 +326,7 @@ export function ChooseBookmarkDialog({ matches, onClose, onChoose }: {
         <ul className="dialog-body bookmark-choices">
           {matches.map(({ bookmark, folder }, index) => (
             <li key={bookmark.id}>
-              <button type="button" className="button bookmark-choice" data-initial-focus={index === 0 || undefined}
+              <button type="button" className="button quiet bookmark-choice" data-initial-focus={index === 0 || undefined}
                 onClick={() => onChoose(bookmark)}>
                 <span>{bookmark.title || bookmark.url}</span>
                 <small>{folder || '书签'}</small>
@@ -325,30 +349,32 @@ export function AssignDialog({ bookmark, tags, showNativeTags, busy, error, run,
   const nativeHint = useId();
   const offerNative = !showNativeTags && selected.length > 0;
   return (
-    <Modal title="编辑书签标签" error={error} onClose={onClose}>
+    <Modal title="编辑书签标签" error={error} onClose={onClose} fullPanel>
       {(close) => (
-        <div className="dialog-body">
+        <div className="dialog-body assign-body">
           <p className="target-title">{bookmark.title || bookmark.url}</p>
           {tags.length ? (
-            <form onSubmit={async (event) => {
+            <form className="assign-form" onSubmit={async (event) => {
               event.preventDefault();
               const submitter = (event.nativeEvent as SubmitEvent).submitter;
               const enableNativeTags = offerNative && submitter?.getAttribute('value') === 'native';
               if (await run({ type: 'assignTags', bookmarkId: bookmark.id, tagIds: selected, enableNativeTags })) close();
             }}>
-              <fieldset className="tag-options">
-                <legend className="visually-hidden">选择标签，可多选</legend>
-                {tags.map((tag, index) => (
-                  <label key={tag.id}>
-                    <input type="checkbox" checked={selected.includes(tag.id)} data-initial-focus={index === 0 || undefined}
-                      onChange={(event) => {
-                        const checked = event.currentTarget.checked;
-                        setSelected((ids) => checked ? [...ids, tag.id] : ids.filter((id) => id !== tag.id));
-                      }} />
-                    <TagLabel tag={tag} />
-                  </label>
-                ))}
-              </fieldset>
+              <div className="assign-options">
+                <fieldset className="tag-options">
+                  <legend className="visually-hidden">选择标签，可多选</legend>
+                  {tags.map((tag, index) => (
+                    <label key={tag.id}>
+                      <input type="checkbox" checked={selected.includes(tag.id)} data-initial-focus={index === 0 || undefined}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setSelected((ids) => checked ? [...ids, tag.id] : ids.filter((id) => id !== tag.id));
+                        }} />
+                      <TagLabel tag={tag} />
+                    </label>
+                  ))}
+                </fieldset>
+              </div>
               {offerNative && (
                 <p id={nativeHint} className="native-save-hint">
                   显示到 Chrome 会为所有带标签的书签添加标题前缀。标题改动可能随 Chrome 同步。

@@ -54,7 +54,7 @@ function siteLabel(url: string) {
 }
 
 function TreeItems({ items, depth, ...controls }: TreeControls & { items: TreeItem[]; depth: number }) {
-  const paddingInlineStart = 11 + Math.min(depth, 6) * 13;
+  const paddingInlineStart = 4 + Math.min(depth, 6) * 13;
 
   return (
     <ul className={depth === 0 ? 'tree-list bookmark-list' : 'tree-list folder-children'}>
@@ -70,7 +70,6 @@ function TreeItems({ items, depth, ...controls }: TreeControls & { items: TreeIt
                 }
               }}>
                 <summary className="folder-row" style={{ paddingInlineStart }} title={title}>
-                  <span className="folder-mark" aria-hidden="true" />
                   <span className="folder-title">{title}</span>
                   <span className="folder-count">{item.count} 条</span>
                 </summary>
@@ -83,8 +82,7 @@ function TreeItems({ items, depth, ...controls }: TreeControls & { items: TreeIt
         const { bookmark } = item;
         const title = bookmark.title || bookmark.url;
         return (
-          <li className="bookmark-row" key={bookmark.id} style={{ paddingInlineStart }}>
-            <div className="item-mark" aria-hidden="true" />
+          <li className="bookmark-row" key={bookmark.id} style={{ paddingInlineStart: paddingInlineStart + 16 }}>
             <div className="bookmark-copy">
               <button className="bookmark-title" title={title} onClick={() => controls.onOpen(bookmark)}>
                 {title}
@@ -99,7 +97,7 @@ function TreeItems({ items, depth, ...controls }: TreeControls & { items: TreeIt
                 </div>
               ) : null}
             </div>
-            <button className="button row-action" aria-label={`编辑「${title}」的标签`} onClick={() => controls.onEdit(bookmark)}>
+            <button className="button quiet row-action" aria-label={`编辑「${title}」的标签`} onClick={() => controls.onEdit(bookmark)}>
               标签
             </button>
           </li>
